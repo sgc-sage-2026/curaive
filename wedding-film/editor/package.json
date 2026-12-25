@@ -1,0 +1,1 @@
+{"name":"wedding-film-editor","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"@mediabunny/aac-encoder":"^1.0.0","mediabunny":"^1.0.0"},"devDependencies":{"esbuild":"^0.25.0"}}

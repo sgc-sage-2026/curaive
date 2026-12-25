@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>식전영상 편집기</title><style>/*FONTS*/
+/*CSS*/</style></head><body>
+<header><h1>식전영상 편집기</h1>
+<button id="bAdd" class="pri">사진·영상·음악 넣기</button><button id="bUndo" title="Ctrl+Z">되돌리기</button><span class="sp"></span>
+<button id="bSave">프로젝트 저장</button><button id="bLoad">불러오기</button><button id="bExport" class="go">MP4로 내보내기</button></header>
+<main><section id="left"><div class="hd"><b>장면 순서</b><small>끌어서 순서를 바꾸세요</small></div><div id="scenes"></div><button id="bScene" class="wide">+ 빈 장면 추가</button></section>
+<section id="mid"><div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
+<div id="bar"><button id="bPlay" class="pri">▶ 재생</button><button id="bHead">처음으로</button><span id="clock"></span><span class="sp"></span><label class="vol">미리듣기 음량 <input id="vol" type="range" min="0" max="1" step=".05" value="1"></label></div>
+<div id="chips"></div><canvas id="tl"></canvas><div id="music"></div></section>
+<section id="right"><nav id="tabs"></nav><div id="panel"></div></section></main>
+<div id="drop"><div>여기에 놓으세요<small>사진·영상·음악·SRT 자막을 한꺼번에 놓아도 됩니다</small></div></div>
+<div id="toasts" role="status" aria-live="polite"></div><dialog id="dlg"></dialog>
+<input id="fAny" type="file" multiple hidden accept="image/jpeg,image/png,image/webp,video/mp4,.mp4,.mov,.webm,.arw,audio/*,.srt,.json"><input id="fOne" type="file" hidden accept="image/jpeg,image/png,image/webp,video/mp4,.mp4,.mov,.webm,.arw"><input id="fJson" type="file" hidden accept=".json"><input id="fSrt" type="file" hidden accept=".srt"><input id="fMusic" type="file" hidden accept="audio/*">
+<script type="application/json" id="embedded">/*EMBED*/</script><script>/*JS*/</script></body></html>
