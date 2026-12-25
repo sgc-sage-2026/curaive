@@ -10,9 +10,10 @@ export const sceneFrames = s => Math.max(1, Math.round(s.dur * FPS));
 export function layout(P) { let n = 0; return P.scenes.map(s => { const r = { s, from: n, len: sceneFrames(s) }; n += r.len; return r; }); }
 export const totalFrames = P => P.scenes.reduce((a, s) => a + sceneFrames(s), 0) + Math.round((P.hold || 0) * FPS);
 
+const HW = 240, HH = 135;   // 번짐 계산용 작은 화면
 const FRAG = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D A,B,X,S; uniform float mixv,brA,brB,warm,fade,contr,sat,gradeOn,grain,border,textOn,snowOn; uniform int fr;
+uniform sampler2D A,B,X,S,HA,HB; uniform float mixv,brA,brB,halo,radius,dim,warm,fade,contr,sat,gradeOn,grain,border,textOn,snowOn; uniform int fr;
 uniform vec4 scr[4]; uniform float scrA[4]; in vec2 uv; out vec4 o;
 uint h(uvec3 v){v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v.z;}
 float n1(ivec2 p){uint a=h(uvec3(uint(p.x+9),uint(p.y+9),uint(fr)));return (float(a&0xffffu)+float(a>>16u))/65535.-1.;}
@@ -29,6 +30,8 @@ vec3 grade(vec3 c){
 void main(){
   vec3 c=br(texture(A,uv).rgb,brA); if(mixv<1.)c=mix(br(texture(B,uv).rgb,brB),c,mixv);
   if(gradeOn>.5)c=grade(c);
+  if(halo>0.){vec3 g=texture(HA,uv).rgb; if(mixv<1.)g=mix(texture(HB,uv).rgb,g,mixv);
+    c+=(1.-clamp(c,0.,1.))*g*halo*vec3(1.,.62,.45);}          // 밝은 곳이 어두운 쪽으로 살짝 번짐(필름 헐레이션)
   if(snowOn>.5){vec4 s=texture(S,uv);c=c*(1.-s.a)+s.rgb;}
   ivec2 p=ivec2(gl_FragCoord.xy);
   if(grain>0.){float g=n1(p)*.5+(n1(p+ivec2(1,0))+n1(p-ivec2(1,0))+n1(p+ivec2(0,1))+n1(p-ivec2(0,1)))*.22;
@@ -36,8 +39,9 @@ void main(){
   vec2 px=vec2(uv.x*1920.,uv.y*1080.);
   for(int i=0;i<4;i++){if(scrA[i]>0.){float d=abs(px.x-scr[i].x);float e=smoothstep(scr[i].y,scr[i].y+60.,px.y)*(1.-smoothstep(scr[i].z-60.,scr[i].z,px.y));
     c=mix(c,vec3(.95),scrA[i]*e*(1.-smoothstep(scr[i].w*.5,scr[i].w*.5+.8,d)));}}
-  if(border>0.){vec2 q=abs(px-vec2(960.,540.))-(vec2(960.,540.)-border)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;c*=1.-smoothstep(-.7,.7,d);}
+  if(border>0.){vec2 q=abs(px-vec2(960.,540.))-(vec2(960.,540.)-border)+radius;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-radius;c*=1.-smoothstep(-.7,.7,d);}
   if(textOn>.5){vec4 t=texture(X,uv);c=c*(1.-t.a)+t.rgb;}
+  c*=dim;
   o=vec4(clamp(c,0.,1.),1.);}`;
 const VERT = `#version 300 es
 in vec2 p; out vec2 uv; void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
@@ -62,10 +66,10 @@ export class Engine {
     const a = g.getAttribLocation(p, 'p'); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, 2, g.FLOAT, false, 0, 0);
     this.u = new Proxy({}, { get: (o, k) => k in o ? o[k] : (o[k] = g.getUniformLocation(p, k)) });
     this.L = {};
-    ['A', 'B', 'X', 'S'].forEach((n, i) => {
+    ['A', 'B', 'X', 'S', 'HA', 'HB'].forEach((n, i) => {
       const tex = g.createTexture(); g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, tex);
       for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
-      g.uniform1i(this.u[n], i); const c = mk(); this.L[n] = { c, x: c.getContext('2d'), i, sig: null };
+      g.uniform1i(this.u[n], i); const c = i > 3 ? mk(HW, HH) : mk(); this.L[n] = { c, x: c.getContext('2d', { willReadFrequently: i > 3 }), i, sig: null };
       this.upload(n);
     });
     this.mask = mk(); this.glyph = new Path2D(T.glyph);
@@ -80,9 +84,10 @@ export class Engine {
     return out;
   }
   // source(slot) -> {el,w,h,ver} | null
-  drawScene(name, s, local, len, source) {
+  drawScene(name, s, local, len, source, fx) {
+    const gap = s.slots.length > 1 ? fx.gap || 0 : 0;
     const l = this.L[name], x = l.x, src = s.slots.map(source);
-    const sig = JSON.stringify([s.id, s.slots.map((q, i) => [q.id, q.fx, q.fy, q.scale, src[i]?.ver]), s.zoom ? [local, len, s.zoomAmt] : 0]);
+    const sig = JSON.stringify([s.id, s.slots.map((q, i) => [q.id, q.fx, q.fy, q.scale, src[i]?.ver]), s.zoom ? [local, len, s.zoomAmt] : 0, gap, fx.haloOn]);
     if (sig === l.sig) return; l.sig = sig;
     x.fillStyle = '#1b2229'; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high';
     const k = s.slots.length;
@@ -92,7 +97,20 @@ export class Engine {
       const c = cropRect(q, m.w, m.h, w, H, s.zoom ? 1 + s.zoomAmt / 100 * (local / Math.max(1, len - 1)) : 1);
       x.drawImage(m.el, c.x, c.y, c.w, c.h, x0, 0, w, H);
     });
-    this.upload(name);
+    if (gap) { x.fillStyle = '#000'; x.fillRect(Math.round((W - gap) / 2), 0, gap, H); }
+    this.upload(name); if (fx.haloOn) this.drawHalo('H' + name, l.c);
+  }
+  // 아주 밝은 부분만 골라 부드럽게 흐린다(상자 흐림 3번 = 가우시안에 가까움)
+  drawHalo(name, src) {
+    const l = this.L[name], x = l.x, n = HW * HH, r = 5, k = 1 / (2 * r + 1); x.drawImage(src, 0, 0, HW, HH); const im = x.getImageData(0, 0, HW, HH), d = im.data;
+    for (let c = 0; c < 3; c++) {
+      let a = new Float32Array(n), b = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const p = i * 4; a[i] = d[p + c] * smooth(((d[p] * .2126 + d[p + 1] * .7152 + d[p + 2] * .0722) / 255 - .6) / .35); }
+      for (let z = 0; z < 6; z++) { const h = z % 2 === 0, N = h ? HW : HH, M = h ? HH : HW, st = h ? 1 : HW, ln = h ? HW : 1; for (let j = 0; j < M; j++) { const o = j * ln; let s = 0; for (let i = -r; i <= r; i++) s += a[o + clamp(i, 0, N - 1) * st]; for (let i = 0; i < N; i++) { b[o + i * st] = s * k; s += a[o + Math.min(N - 1, i + r + 1) * st] - a[o + Math.max(0, i - r) * st]; } } [a, b] = [b, a]; }
+      this.haloTmp ||= []; this.haloTmp[c] = a;
+    }
+    for (let i = 0; i < n; i++) { const p = i * 4; for (let c = 0; c < 3; c++) d[p + c] = this.haloTmp[c][i]; d[p + 3] = 255; }
+    x.putImageData(im, 0, 0); this.upload(name);
   }
   drawTitle(x, t, n) {
     const q = t - n.start, end = n.write + n.hold; if (!n.on || q <= 0 || q >= end + n.fade) return false;
@@ -148,13 +166,13 @@ export class Engine {
   }
   render(P, n, source) {
     const g = this.g, u = this.u, q = Engine.at(P, n), t = n / FPS, f = P.fx, c = P.color; if (!q) return;
-    this.drawScene('A', q.s, q.local, q.len, source);
-    if (q.prev) this.drawScene('B', q.prev, q.prevLen - 1, q.prevLen, source);
+    this.drawScene('A', q.s, q.local, q.len, source, f);
+    if (q.prev) this.drawScene('B', q.prev, q.prevLen - 1, q.prevLen, source, f);
     const X = this.L.X; X.x.clearRect(0, 0, W, H); const a = this.drawTitle(X.x, t, P.title), b = this.drawSubs(X.x, t, P); if (a || b) this.upload('X');
     if (f.snowOn) this.drawSnow(t, f, P.seed);
     const F = (k, v) => g.uniform1f(u[k], v);
     F('mixv', q.mix); F('brA', q.s.bright || 0); F('brB', q.prev?.bright || 0); F('gradeOn', c.on ? 1 : 0); F('warm', c.warm); F('fade', c.fade); F('contr', c.contrast); F('sat', c.sat);
-    F('grain', f.grainOn ? f.grain : 0); F('border', f.frameOn ? f.frame : 0); F('textOn', a || b ? 1 : 0); F('snowOn', f.snowOn ? 1 : 0); g.uniform1i(u.fr, (n >> 1) + P.seed);
+    F('grain', f.grainOn ? f.grain : 0); F('border', f.frameOn ? f.frame : 0); F('radius', f.radius); F('halo', f.haloOn ? f.halo : 0); F('dim', P.endFade > 0 ? 1 - smooth((n + 1 - (totalFrames(P) - P.endFade * FPS)) / (P.endFade * FPS)) : 1); F('textOn', a || b ? 1 : 0); F('snowOn', f.snowOn ? 1 : 0); g.uniform1i(u.fr, (n >> 1) + P.seed);
     const s = this.scratches(P, n), v = new Float32Array(16), o = new Float32Array(4); s.forEach((k, i) => { v.set([k.x, k.y0, k.y1, k.w], i * 4); o[i] = k.a; });
     g.uniform4fv(u['scr[0]'], v); g.uniform1fv(u['scrA[0]'], o); g.viewport(0, 0, W, H); g.drawArrays(g.TRIANGLES, 0, 3);
   }

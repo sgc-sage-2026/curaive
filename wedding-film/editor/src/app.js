@@ -8,10 +8,10 @@ const IMG = /\.(jpe?g|png|webp)$/i, VID = /\.(mp4|m4v|mov|webm)$/i, AUD = /\.(mp
 const newSlot = () => ({ id: uid(), name: null, fx: .5, fy: .5, scale: 1, in: 0, sound: false });
 const newScene = (key = '', dur = 3) => ({ id: uid(), key, dur, trans: 'cut', transDur: .4, zoom: false, zoomAmt: 3, bright: 0, slots: [newSlot()] });
 const defaults = () => ({
-  v: 1, seed: 7, hold: 0, scenes: [['001', 3.5], ['002', 2], ['003', 2], ['004', 2], ['005', 3], ['006', 4]].map(a => newScene(...a)),
+  v: 1, seed: 7, hold: 0, endFade: 0, scenes: [['001', 3.5], ['002', 2], ['003', 2], ['004', 2], ['005', 3], ['006', 4]].map(a => newScene(...a)),
   title: { on: true, x: 960, y: 230, size: 170, start: .6, write: 4.5, hold: 1.4, fade: .8, color: '#C5E5F5', shadow: .55 },
   subs: [], subStyle: { size: 55, bottom: 80, color: '#C5E5F5', fade: .4, shadow: .7 },
-  fx: { grainOn: true, grain: .04, scratchOn: true, scratchMax: 2, gapMin: 3, gapMax: 6, durMin: .1, durMax: .3, scratchOpacity: .22, frameOn: true, frame: 16, snowOn: false, snowCount: 90, snowOpacity: .7 },
+  fx: { grainOn: true, grain: .04, scratchOn: true, scratchMax: 2, gapMin: 3, gapMax: 6, durMin: .1, durMax: .3, scratchOpacity: .22, frameOn: true, frame: 16, radius: 44, gap: 8, haloOn: true, halo: .35, snowOn: false, snowCount: 90, snowOpacity: .7 },
   color: { on: true, warm: .55, fade: .5, contrast: .12, sat: .93 }, music: { name: null, vol: 1 },
 });
 let P = defaults(), sel = P.scenes[0].id, tab = 'scene', range = null, curSub = null;
@@ -204,11 +204,11 @@ function rebuildPanel() {
       G('움직임', C('아주 느린 확대', S, 'zoom', 1), s.zoom ? F('확대 정도(%)', S, 'zoomAmt', 1, 6, .5) : N('꺼져 있으면 사진은 완전히 멈춰 있어요.')),
       el('div', { className: 'row' }, B('장면 복제', () => act(() => { const c = JSON.parse(JSON.stringify(S())); c.id = uid(); c.key = ''; c.slots.forEach(q => q.id = uid()); P.scenes.splice(P.scenes.findIndex(q => q.id === s.id) + 1, 0, c); sel = c.id; })), B('장면 삭제', () => act(() => { const i = P.scenes.findIndex(q => q.id === s.id); P.scenes.splice(i, 1); sel = P.scenes[Math.max(0, i - 1)]?.id; }))));
   } else if (tab === 'title') p.replaceChildren(C('제목 보이기', ti, 'on'), N('our wedding day — 펜으로 쓰는 순서대로 그려져요.'), G('위치와 크기', F('좌우', ti, 'x', 0, W, 1), F('위아래', ti, 'y', 0, H, 1), F('크기', ti, 'size', 60, 300, 1), color(ti), F('그림자', ti, 'shadow', 0, 1, .05)), G('시간(초)', F('쓰기 시작', ti, 'start', 0, 60, .1, { num: 1 }), F('쓰는 시간', ti, 'write', 1, 12, .1, { num: 1 }), F('유지', ti, 'hold', 0, 30, .1, { num: 1 }), F('사라지는 시간', ti, 'fade', .1, 4, .1, { num: 1 })), B('제목 다 써진 순간 보기', () => seek((P.title.start + P.title.write + .1) * FPS)));
-  else if (tab === 'subs') p.replaceChildren(el('div', { className: 'row' }, B('SRT 불러오기', () => pick('#fSrt', async f => importSRT(await f[0].text())), 'pri'), B('+ 지금 위치에 추가', () => act(() => { const t = +(frame / FPS).toFixed(1), c = { id: uid(), start: t, end: +(t + 3).toFixed(1), text: '' }; P.subs.push(c); sortSubs(); curSub = c.id; }))), N('가사는 자동으로 채우지 않아요. 가진 자막 파일을 불러오거나 직접 입력해 주세요.'),
+  else if (tab === 'subs') p.replaceChildren(el('div', { className: 'row' }, B('SRT 불러오기', () => pick('#fSrt', async f => importSRT(await f[0].text())), 'pri'), B('가사 붙여넣기', pasteLyrics), B('재생하며 타이밍 맞추기', tapTiming), B('+ 지금 위치에 추가', () => act(() => { const t = +(frame / FPS).toFixed(1), c = { id: uid(), start: t, end: +(t + 3).toFixed(1), text: '' }; P.subs.push(c); sortSubs(); curSub = c.id; }))), N('가사는 자동으로 채우지 않아요. 가진 자막 파일을 불러오거나 직접 입력해 주세요.'),
     ...P.subs.map(c => { const g = () => P.subs.find(s => s.id === c.id) || c, t = el('textarea', { rows: 2, value: c.text, placeholder: '자막 내용', ariaLabel: '자막 내용' }); t.oninput = () => { g().text = t.value; changed(); }; t.onchange = commit; const num = (k, l) => { const i = el('input', { type: 'number', min: 0, step: .1, value: c[k], ariaLabel: l }); i.onchange = () => act(() => { const s = g(); s[k] = Math.max(0, +i.value || 0); if (s.end <= s.start) s.end = +(s.start + .5).toFixed(2); sortSubs(); }); return i; };
       return el('div', { className: 'sub' + (c.id === curSub ? ' on' : '') }, t, el('div', { className: 'row' }, num('start', '시작'), '~', num('end', '끝'), '초'), el('div', { className: 'row' }, B('보기', () => { curSub = c.id; seek((c.start + c.end) / 2 * FPS); rebuildPanel(); }, 'mini'), B('둘로 나누기', () => { const [a, b] = splitText(g().text); if (!b) return toast('띄어쓰기가 있어야 나눌 수 있어요.'); act(() => { const s = g(), m = +(s.start + (s.end - s.start) * a.length / (a.length + b.length)).toFixed(2); P.subs.push({ id: uid(), start: m, end: s.end, text: b }); s.end = m; s.text = a; sortSubs(); }); }, 'mini'), B('삭제', () => act(() => P.subs = P.subs.filter(s => s.id !== c.id)), 'mini'))); }),
     G('자막 모양', F('글자 크기', ss, 'size', 30, 90, 1), F('아래 여백', ss, 'bottom', 20, 400, 1), F('나타나는 시간', ss, 'fade', .1, 1.5, .1), F('그림자', ss, 'shadow', 0, 1, .05), color(ss)));
-  else if (tab === 'fx') p.replaceChildren(G('', C('필름 그레인 (고운 흑백)', fx, 'grainOn'), F('세기', fx, 'grain', 0, 15, .5, { mul: 100 })), G('', C('스크래치', fx, 'scratchOn'), F('한 번에 최대', fx, 'scratchMax', 0, 2, 1), F('최소 간격(초)', fx, 'gapMin', 1, 30, .5), F('최대 간격(초)', fx, 'gapMax', 1, 30, .5), F('최소 지속(초)', fx, 'durMin', .05, 1, .05), F('최대 지속(초)', fx, 'durMax', .05, 1, .05), F('진하기', fx, 'scratchOpacity', 0, 60, 1, { mul: 100 }), N('선은 화면 가운데(30~70%)에는 생기지 않아요.')), G('', C('검정 필름 테두리 (고정)', fx, 'frameOn'), F('두께(px)', fx, 'frame', 2, 80, 1)), G('', C('눈 내리는 효과', fx, 'snowOn'), F('양', fx, 'snowCount', 10, 300, 5), F('진하기', fx, 'snowOpacity', 10, 100, 5, { mul: 100 })));
+  else if (tab === 'fx') p.replaceChildren(G('', C('필름 그레인 (고운 흑백)', fx, 'grainOn'), F('세기', fx, 'grain', 0, 15, .5, { mul: 100 })), G('', C('스크래치', fx, 'scratchOn'), F('한 번에 최대', fx, 'scratchMax', 0, 2, 1), F('최소 간격(초)', fx, 'gapMin', 1, 30, .5), F('최대 간격(초)', fx, 'gapMax', 1, 30, .5), F('최소 지속(초)', fx, 'durMin', .05, 1, .05), F('최대 지속(초)', fx, 'durMax', .05, 1, .05), F('진하기', fx, 'scratchOpacity', 0, 60, 1, { mul: 100 }), N('선은 화면 가운데(30~70%)에는 생기지 않아요.')), G('', C('검정 필름 테두리 (고정)', fx, 'frameOn'), F('두께(px)', fx, 'frame', 2, 80, 1), F('모서리 둥글기(px)', fx, 'radius', 0, 160, 2), F('두 장 사이 선(px)', fx, 'gap', 0, 40, 1)), G('', C('밝은 곳 번짐', fx, 'haloOn'), F('세기', fx, 'halo', 0, 100, 1, { mul: 100 })), G('', F('끝날 때 어두워지기(초)', () => P, 'endFade', 0, 6, .5)), G('', C('눈 내리는 효과', fx, 'snowOn'), F('양', fx, 'snowCount', 10, 300, 5), F('진하기', fx, 'snowOpacity', 10, 100, 5, { mul: 100 })));
   else p.replaceChildren(C('색 보정 켜기', co, 'on'), F('따뜻함', co, 'warm', 0, 100, 1, { mul: 100 }), F('바랜 느낌', co, 'fade', 0, 100, 1, { mul: 100 }), F('대비', co, 'contrast', 0, 60, 1, { mul: 100 }), F('색 진하기', co, 'sat', 50, 130, 1, { mul: 100 }), N('흰 눈과 하늘색에는 따뜻한 색이 덜 들어가도록 되어 있어요. 장면마다 밝기가 다르면 [장면] 탭의 밝기로 맞추세요.'), B('기본값으로', () => act(() => P.color = defaults().color)));
 }
 function videoUI(S, Q, m) {
@@ -231,6 +231,28 @@ async function steady(s, q, m, btn) {
   } catch { toast('영상을 분석하지 못했어요. 시작 지점을 직접 맞춰 주세요.', 1); } finally { v.removeAttribute('src'); v.load(); btn.disabled = false; btn.textContent = '흔들림 적은 구간 찾기'; }
 }
 // ── 자막 ──
+// 붙여넣은 글을 한 줄 = 자막 하나로 넣는다. 기존 자막 칸의 시간은 그대로 두고 글만 채운다.
+function fillLyrics(text) {
+  const L = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean); if (!L.length) return; act(() => {
+    L.forEach((t, i) => { if (P.subs[i]) P.subs[i].text = t; else { const a = P.subs.at(-1)?.end ?? frame / FPS; P.subs.push({ id: uid(), start: +a.toFixed(2), end: +(a + 4).toFixed(2), text: t }); } });
+    for (let i = L.length; i < P.subs.length; i++) P.subs[i].text = ''; tab = 'subs';
+  }); toast(`${L.length}줄을 넣었어요. 노래와 어긋나면 [재생하며 타이밍 맞추기]를 눌러 주세요.`);
+}
+function pasteLyrics() {
+  const t = el('textarea', { rows: 14, value: P.subs.map(s => s.text).filter(Boolean).join('\n'), placeholder: '한 줄이 자막 하나가 돼요', ariaLabel: '가사' }); t.style.width = '100%';
+  const d = el('dialog', {}, el('h2', { textContent: '가사 붙여넣기' }), el('p', { textContent: '한 줄에 한 소절씩 붙여넣어 주세요. 빈 줄은 무시해요.' }), t, el('div', { className: 'row' }, B('넣기', () => { const v = t.value; d.close(); fillLyrics(v); }, 'pri'), B('취소', () => d.close())));
+  d.onclose = () => d.remove(); document.body.append(d); d.showModal(); t.focus();
+}
+// 노래를 들으며 소절이 시작될 때마다 버튼(또는 Enter)을 누르면 그 순간이 자막 시작이 된다.
+function tapTiming() {
+  const Q = P.subs.filter(s => s.text.trim()).map(s => s.id); if (!Q.length) return toast('먼저 [가사 붙여넣기]로 가사를 넣어 주세요.');
+  commit(); range = null; let i = Math.max(0, Q.indexOf(curSub)); const get = k => P.subs.find(s => s.id === Q[k]), now = el('div'), hit = B('지금 시작! (Enter)', tap, 'pri'), box = el('div', { className: 'tapbox' }, now, el('div', { className: 'row' }, hit, B('끝내기', done)));
+  const show = () => { now.textContent = i < Q.length ? `다음 소절(${i + 1}/${Q.length}): ${get(i).text}` : '마지막 소절까지 맞췄어요.'; hit.disabled = i >= Q.length; };
+  function tap() { if (i >= Q.length || !playing) return; const t = +(frame / FPS).toFixed(2), s = get(i), pv = i && get(i - 1); if (pv && t <= pv.start) return; const d = t - s.start, at = P.subs.indexOf(s); for (const q of P.subs.slice(at)) { q.start = +(q.start + d).toFixed(2); q.end = +(q.end + d).toFixed(2); } if (pv && pv.end > t) pv.end = t; i++; show(); }
+  function key(e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) tap(); } }
+  function done() { removeEventListener('keydown', key, true); stop(); box.remove(); sortSubs(); rebuild(); commit(); }
+  addEventListener('keydown', key, true); document.body.append(box); show(); stop(); seek(Math.max(0, get(i).start - 3) * FPS); play();
+}
 const sortSubs = () => P.subs.sort((a, b) => a.start - b.start);
 export function parseSRT(t) { const sec = s => { const m = s.match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)/); return (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3] + +('0.' + m[4]); }; return t.replace(/^\uFEFF/, '').replace(/\r/g, '').split(/\n\s*\n/).flatMap(b => { const l = b.trim().split('\n'), i = l.findIndex(q => q.includes('-->')); if (i < 0) return []; const m = l[i].match(/([\d:,.]+)\s*-->\s*([\d:,.]+)/); if (!m) return []; const text = l.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').trim(); try { return text ? [{ id: uid(), start: sec(m[1]), end: sec(m[2]), text }] : []; } catch { return []; } }); }
 function importSRT(t) { const a = parseSRT(t); if (!a.length) return toast('자막을 찾지 못했어요. SRT 형식인지 확인해 주세요.', 1); act(() => { P.subs = a; sortSubs(); tab = 'subs'; }); toast(`자막 ${a.length}개를 불러왔어요.` + (a.at(-1).end > total() / FPS ? '\n장면 전체보다 뒤에 있는 자막은 장면을 더 넣으면 보여요.' : '')); }

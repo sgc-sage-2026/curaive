@@ -9,6 +9,8 @@ for f in sys.argv[2:]:
     with rawpy.imread(f) as r:
         th = ImageOps.exif_transpose(Image.open(io.BytesIO(r.extract_thumb().data))).convert("RGB")
         im = r.postprocess(use_camera_wb=True, no_auto_bright=True)
+    ih, iw = im.shape[:2]; k = round(iw * th.height / th.width)      # 16:9로 찍은 사진은 미리보기 비율에 맞춰 RAW를 자른다
+    if k < ih * 0.98: im = im[(ih - k) // 2:(ih - k) // 2 + k]
     W = 2880; H = round(W * im.shape[0] / im.shape[1])
     g = cv2.resize(cv2.cvtColor(im, cv2.COLOR_RGB2GRAY), (W, H), interpolation=cv2.INTER_AREA).astype(np.float32)
     t = np.asarray(th, np.float32); ty = H / W; h = round(t.shape[1] * ty)
