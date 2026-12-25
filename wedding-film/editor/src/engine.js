@@ -138,9 +138,11 @@ export class Engine {
       if (t < c.start || t >= c.end || !c.text.trim()) continue;
       const f = Math.min(S.fade, (c.end - c.start) / 2) || .01, a = smooth(Math.min((t - c.start + 1 / FPS) / f, (c.end - t) / f)); any = true;
       x.save(); x.globalAlpha = a; x.font = `700 ${S.size}px FilmSerif, 'Nanum Myeongjo', 'AppleMyungjo', Batang, serif`; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = S.color;
-      x.shadowColor = `rgba(16,34,54,${S.shadow})`; x.shadowBlur = 14; x.shadowOffsetY = 2;
+      x.lineJoin = 'round'; x.lineWidth = 5; x.strokeStyle = `rgba(16,34,54,${S.shadow * .45})`;
       const lines = c.text.split('\n').flatMap(q => wrap(x, q.trim(), W - 280)), lh = S.size * 1.4;
-      lines.forEach((q, i) => { const y = H - S.bottom - S.size * .2 - (lines.length - 1 - i) * lh; x.fillText(q, W / 2, y); }); x.restore();
+      lines.forEach((q, i) => { const y = H - S.bottom - S.size * .2 - (lines.length - 1 - i) * lh; 
+        // 흰 배경에서도 읽히도록: 넓고 옅은 그림자 + 가는 그림자 + 아주 얇은 어두운 테두리
+        x.shadowColor = `rgba(16,34,54,${S.shadow})`; x.shadowBlur = 40; x.shadowOffsetY = 0; x.strokeText(q, W / 2, y); x.shadowBlur = 12; x.shadowOffsetY = 2; x.fillText(q, W / 2, y); x.shadowColor = 'transparent'; x.fillText(q, W / 2, y); }); x.restore();
     }
     return any;
   }
