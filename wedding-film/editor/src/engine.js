@@ -13,10 +13,16 @@ export const totalFrames = P => P.scenes.reduce((a, s) => a + sceneFrames(s), 0)
 const HW = 240, HH = 135;   // 번짐 계산용 작은 화면
 const FRAG = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D A,B,X,S,HA,HB; uniform float mixv,brA,brB,halo,radius,dim,warm,fade,contr,sat,gradeOn,grain,border,textOn,snowOn; uniform int fr;
+uniform sampler2D A,B,X,S,HA,HB; uniform float mixv,brA,brB,halo,radius,dim,warm,fade,contr,sat,gradeOn,grain,border,textOn,snowOn,rough,splitA,splitB; uniform int fr; uniform vec4 weave; uniform vec4 dst[6]; uniform float dstA[6];
 uniform vec4 scr[4]; uniform float scrA[4]; in vec2 uv; out vec4 o;
 uint h(uvec3 v){v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v.z;}
 float n1(ivec2 p){uint a=h(uvec3(uint(p.x+9),uint(p.y+9),uint(fr)));return (float(a&0xffffu)+float(a>>16u))/65535.-1.;}
+float h2(ivec2 p){return float(h(uvec3(uint(p.x+99),uint(p.y+99),5u))&0xffffu)/65535.;}
+float vn(vec2 p){ivec2 i=ivec2(floor(p));vec2 f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+ivec2(1,0)),f.x),mix(h2(i+ivec2(0,1)),h2(i+ivec2(1,1)),f.x),f.y);}
+float box(vec2 p,vec2 a,vec2 b){vec2 q=abs(p-(a+b)*.5)-(b-a)*.5+radius;return length(max(q,0.))+min(max(q.x,q.y),0.)-radius;}
+// 필름 창: 한 장이면 창 하나, 두 장이면 나란한 창 두 개(사이가 필름 줄). split = 줄 두께
+float gate(vec2 p,float split){float t=border*.8;if(split<=0.)return box(p,vec2(border,t),vec2(1920.-border,1080.-t));
+  return min(box(p,vec2(border,t),vec2(960.-split*.5,1080.-t)),box(p,vec2(960.+split*.5,t),vec2(1920.-border,1080.-t)));}
 vec3 br(vec3 c,float b){return pow(clamp(c,0.,1.),vec3(exp2(-b)));}
 vec3 grade(vec3 c){
   float l=dot(c,vec3(.2126,.7152,.0722));
@@ -28,9 +34,10 @@ vec3 grade(vec3 c){
   c=mix(c,vec3(.085,.074,.066)+c*vec3(.885,.892,.9),fade);     // 살짝 바랜 검정
   return c;}
 void main(){
-  vec3 c=br(texture(A,uv).rgb,brA); if(mixv<1.)c=mix(br(texture(B,uv).rgb,brB),c,mixv);
+  vec2 im=(uv-.5)*weave.z+.5+weave.xy/vec2(1920.,1080.);   // 필름이 살짝 떠다니는 움직임(글자는 고정)
+  vec3 c=br(texture(A,im).rgb,brA); if(mixv<1.)c=mix(br(texture(B,im).rgb,brB),c,mixv);
   if(gradeOn>.5)c=grade(c);
-  if(halo>0.){vec3 g=texture(HA,uv).rgb; if(mixv<1.)g=mix(texture(HB,uv).rgb,g,mixv);
+  if(halo>0.){vec3 g=texture(HA,im).rgb; if(mixv<1.)g=mix(texture(HB,im).rgb,g,mixv);
     c+=(1.-clamp(c,0.,1.))*g*halo*vec3(1.,.62,.45);}          // 밝은 곳이 어두운 쪽으로 살짝 번짐(필름 헐레이션)
   if(snowOn>.5){vec4 s=texture(S,uv);c=c*(1.-s.a)+s.rgb;}
   ivec2 p=ivec2(gl_FragCoord.xy);
@@ -39,7 +46,11 @@ void main(){
   vec2 px=vec2(uv.x*1920.,uv.y*1080.);
   for(int i=0;i<4;i++){if(scrA[i]>0.){float d=abs(px.x-scr[i].x);float e=smoothstep(scr[i].y,scr[i].y+60.,px.y)*(1.-smoothstep(scr[i].z-60.,scr[i].z,px.y));
     c=mix(c,vec3(.95),scrA[i]*e*(1.-smoothstep(scr[i].w*.5,scr[i].w*.5+.8,d)));}}
-  if(border>0.){vec2 q=abs(px-vec2(960.,540.))-(vec2(960.,540.)-border)+radius;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-radius;c*=1.-smoothstep(-.7,.7,d);}
+for(int i=0;i<6;i++){if(dstA[i]!=0.){vec2 e=px-dst[i].xy;float a=dst[i].w;e=mat2(cos(a),sin(a),-sin(a),cos(a))*e;e.y+=e.x*e.x*.018;float d=length(e/vec2(dst[i].z,1.6+dst[i].z*.12))+(vn(px*.45)-.5)*.7;
+    c=mix(c,dstA[i]>0.?vec3(.96):vec3(.06,.045,.035),abs(dstA[i])*(1.-smoothstep(.55,1.1,d)));}}   // 먼지·잔털
+  if(border>0.){vec2 q=px+weave.xy*.45;float w=((vn(q/31.)-.5)*3.4+(vn(q/9.)-.5)*1.5)*rough;
+    float a=smoothstep(-1.1,1.1,gate(q,splitA)+w);if(mixv<1.)a=mix(smoothstep(-1.1,1.1,gate(q,splitB)+w),a,mixv);
+    c=mix(c,vec3(.142,.099,.071)*(.82+.36*vn(q/5.)),a);}
   if(textOn>.5){vec4 t=texture(X,uv);c=c*(1.-t.a)+t.rgb;}
   c*=dim;
   o=vec4(clamp(c,0.,1.),1.);}`;
@@ -85,9 +96,8 @@ export class Engine {
   }
   // source(slot) -> {el,w,h,ver} | null
   drawScene(name, s, local, len, source, fx) {
-    const gap = s.slots.length > 1 ? fx.gap || 0 : 0;
     const l = this.L[name], x = l.x, src = s.slots.map(source);
-    const sig = JSON.stringify([s.id, s.slots.map((q, i) => [q.id, q.fx, q.fy, q.scale, src[i]?.ver]), s.zoom ? [local, len, s.zoomAmt] : 0, gap, fx.haloOn]);
+    const sig = JSON.stringify([s.id, s.slots.map((q, i) => [q.id, q.fx, q.fy, q.scale, src[i]?.ver]), s.zoom ? [local, len, s.zoomAmt] : 0, fx.haloOn]);
     if (sig === l.sig) return; l.sig = sig;
     x.fillStyle = '#1b2229'; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high';
     const k = s.slots.length;
@@ -97,7 +107,6 @@ export class Engine {
       const c = cropRect(q, m.w, m.h, w, H, s.zoom ? 1 + s.zoomAmt / 100 * (local / Math.max(1, len - 1)) : 1);
       x.drawImage(m.el, c.x, c.y, c.w, c.h, x0, 0, w, H);
     });
-    if (gap) { x.fillStyle = '#000'; x.fillRect(Math.round((W - gap) / 2), 0, gap, H); }
     this.upload(name); if (fx.haloOn) this.drawHalo('H' + name, l.c);
   }
   // 아주 밝은 부분만 골라 부드럽게 흐린다(상자 흐림 3번 = 가우시안에 가까움)
@@ -166,6 +175,18 @@ export class Engine {
     }
     return out.slice(0, 4);
   }
+  // 필름 흔들림: 느린 사인 몇 개 + 아주 작은 프레임별 떨림. 프레임 번호로만 정해진다.
+  weave(P, n) {
+    const f = P.fx, a = f.moveOn ? f.move : 0, t = n / FPS, j = rng(P.seed * 977 + (n >> 1)); if (!a) return [0, 0, 1, 0];
+    const x = .55 * Math.sin(t * 2.1 + 1) + .3 * Math.sin(t * 4.7 + 2.2) + (j() - .5) * .3, y = .6 * Math.sin(t * 1.7) + .35 * Math.sin(t * 5.3 + .7) + (j() - .5) * .4;
+    return [x * a, y * a, 1 - 2.6 * a / H, 0];   // 가장자리가 비지 않게 그만큼만 확대
+  }
+  // 먼지·잔털: 한 번에 2프레임만 스치고, 얼굴이 많은 가운데는 피한다.
+  dust(P, n) {
+    const f = P.fx, out = []; if (!f.dustOn) return out; const k = n >> 1, r = rng(P.seed * 131 + k * 7919);
+    for (let i = 0; i < 6; i++) { const hit = r() < f.dust * .1, e = r() * .27, x = r() < .5 ? e : 1 - e, y = r(), hair = r() < .22, z = hair ? 14 + r() * 16 : 2 + r() * 3.5, a = r() * 6.28, lit = r() < .65, o = .35 + r() * .4; if (hit) out.push({ x: x * W, y: y * H, z, a, o: lit ? o : -o }); }
+    return out;
+  }
   render(P, n, source) {
     const g = this.g, u = this.u, q = Engine.at(P, n), t = n / FPS, f = P.fx, c = P.color; if (!q) return;
     this.drawScene('A', q.s, q.local, q.len, source, f);
@@ -176,6 +197,9 @@ export class Engine {
     F('mixv', q.mix); F('brA', q.s.bright || 0); F('brB', q.prev?.bright || 0); F('gradeOn', c.on ? 1 : 0); F('warm', c.warm); F('fade', c.fade); F('contr', c.contrast); F('sat', c.sat);
     F('grain', f.grainOn ? f.grain : 0); F('border', f.frameOn ? f.frame : 0); F('radius', f.radius); F('halo', f.haloOn ? f.halo : 0); F('dim', P.endFade > 0 ? 1 - smooth((n + 1 - (totalFrames(P) - P.endFade * FPS)) / (P.endFade * FPS)) : 1); F('textOn', a || b ? 1 : 0); F('snowOn', f.snowOn ? 1 : 0); g.uniform1i(u.fr, (n >> 1) + P.seed);
     const s = this.scratches(P, n), v = new Float32Array(16), o = new Float32Array(4); s.forEach((k, i) => { v.set([k.x, k.y0, k.y1, k.w], i * 4); o[i] = k.a; });
+    
+    const dv = new Float32Array(24), da = new Float32Array(6); this.dust(P, n).forEach((k, i) => { dv.set([k.x, k.y, k.z, k.a], i * 4); da[i] = k.o; }); g.uniform4fv(u['dst[0]'], dv); g.uniform1fv(u['dstA[0]'], da);
+    g.uniform4fv(u.weave, this.weave(P, n)); F('rough', f.rough); F('splitA', q.s.slots.length > 1 ? f.gap : 0); F('splitB', q.prev?.slots.length > 1 ? f.gap : 0);
     g.uniform4fv(u['scr[0]'], v); g.uniform1fv(u['scrA[0]'], o); g.viewport(0, 0, W, H); g.drawArrays(g.TRIANGLES, 0, 3);
   }
 }
